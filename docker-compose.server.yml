@@ -1,8 +1,10 @@
 # Server overlay: docker compose -f docker-compose.yml -f docker-compose.server.yml up -d
+# HTTPS comes from nginx on the host (deploy/nginx-n8n.conf), which proxies to 127.0.0.1:5678.
 services:
   n8n:
-    # Only Caddy can reach n8n; port 5678 must not be open to the internet.
-    ports: !reset []
+    # Loopback only: nginx on the host reaches n8n, the internet does not.
+    ports: !override
+      - "127.0.0.1:5678:5678"
     environment:
       - GENERIC_TIMEZONE=${TZ:-Europe/Berlin}
       - TZ=${TZ:-Europe/Berlin}
@@ -10,22 +12,3 @@ services:
       - N8N_HOST=${N8N_DOMAIN}
       - N8N_PROTOCOL=https
       - N8N_PROXY_HOPS=1
-
-  caddy:
-    image: caddy:2.11.9
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    environment:
-      - N8N_DOMAIN=${N8N_DOMAIN}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      - n8n
-
-volumes:
-  caddy_data:
-  caddy_config:

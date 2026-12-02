@@ -22,7 +22,7 @@ So funktioniert der Digest:
 
 1. **Bot.** Legen Sie bei [@BotFather](https://t.me/BotFather) einen Bot an und notieren Sie das Token. Schreiben Sie dem Bot `/start`, sonst kann er Ihnen nicht schreiben. Für die Veröffentlichung in einem Kanal fügen Sie den Bot dort als **Administrator** hinzu.
 2. **Ihre Telegram-User-ID** erfahren Sie bei [@userinfobot](https://t.me/userinfobot). Der Bot reagiert nur auf diese ID.
-3. **Start.** Lokal: `docker compose up -d`. Der Bot braucht eine öffentliche HTTPS-Adresse, sonst kann Telegram ihm keine Befehle zustellen. Auf dem Server liefert sie Caddy (siehe „Server“). Lokal können Sie `sh scripts/tunnel.sh` ausführen: Es startet einen Cloudflare Quick Tunnel und setzt `WEBHOOK_URL`. Die Tunnel-Adresse ändert sich bei jedem Neustart des Tunnels; danach das Skript erneut ausführen.
+3. **Start.** Lokal: `docker compose up -d`. Der Bot braucht eine öffentliche HTTPS-Adresse, sonst kann Telegram ihm keine Befehle zustellen. Auf dem Server liefert sie nginx mit einem Zertifikat von certbot (siehe „Server“). Lokal können Sie `sh scripts/tunnel.sh` ausführen: Es startet einen Cloudflare Quick Tunnel und setzt `WEBHOOK_URL`. Die Tunnel-Adresse ändert sich bei jedem Neustart des Tunnels; danach das Skript erneut ausführen.
 4. **Import:**
    ```sh
    docker compose exec n8n n8n import:workflow --separate --input=/workflows
@@ -52,10 +52,10 @@ Beide Anbieter bekommen denselben Prompt und dasselbe JSON-Schema; der Rest des 
 
 ## Server
 
-Damit der Bot immer antwortet und der Digest auch bei ausgeschaltetem Rechner kommt, läuft n8n auf einem Server zusammen mit Caddy. Caddy holt sich das HTTPS-Zertifikat von Let's Encrypt selbst.
+Damit der Bot immer antwortet und der Digest auch bei ausgeschaltetem Rechner kommt, läuft n8n auf einem Server. Den Port 5678 veröffentlicht der Container nur auf `127.0.0.1`; HTTPS übernimmt nginx auf dem Host, das Zertifikat holt certbot von Let's Encrypt. So können sich mehrere Dienste auf demselben Server die Ports 80 und 443 teilen.
 
 1. **DNS.** Legen Sie beim Domain-Anbieter einen A-Record für eine Subdomain (z. B. `n8n`) mit der IP des Servers an. Das Blog auf der Hauptdomain ist davon nicht betroffen.
-2. **Server.** Installieren Sie Docker (`curl -fsSL https://get.docker.com | sh`) und öffnen Sie die Ports 80 und 443 (z. B. `ufw allow 80,443/tcp`).
+2. **Server.** Installieren Sie Docker (`curl -fsSL https://get.docker.com | sh`), nginx und certbot (`apt install nginx certbot python3-certbot-nginx`) und öffnen Sie die Ports 80 und 443 (z. B. `ufw allow 80,443/tcp`).
 3. **Backup des lokalen n8n.** Auf Ihrem Rechner:
    ```sh
    sh scripts/backup.sh
@@ -71,6 +71,12 @@ Damit der Bot immer antwortet und der Digest auch bei ausgeschaltetem Rechner ko
    cp .env.example .env        # N8N_DOMAIN=n8n.ihredomain
    sh scripts/restore.sh
    docker compose -f docker-compose.yml -f docker-compose.server.yml up -d
+   ```
+   Dann die nginx-Seite einrichten. Legen Sie sie dorthin, wo Ihr nginx Seiten einbindet (`grep include /etc/nginx/nginx.conf`): nach `/etc/nginx/conf.d/n8n.conf` oder nach `/etc/nginx/sites-available/n8n` mit einem Link in `sites-enabled`.
+   ```sh
+   sed "s/n8n.example.com/n8n.ihredomain/" deploy/nginx-n8n.conf | sudo tee /etc/nginx/conf.d/n8n.conf > /dev/null
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d n8n.ihredomain
    ```
 6. Öffnen Sie `https://n8n.ihredomain` und melden Sie sich mit demselben Konto an. Veröffentlichen (**Publish**) Sie Bot und Digest. Beim Veröffentlichen des Bots teilt n8n Telegram die Webhook-Adresse selbst mit.
 7. **Stoppen Sie das lokale n8n** (`docker compose down`), sonst kann der Digest doppelt kommen. Löschen Sie `n8n_data.tgz` auf dem Server und lokal.
